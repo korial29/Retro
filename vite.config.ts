@@ -20,6 +20,12 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           ws: true,
         },
+        // A game's own WebSocket (Air Hockey: server/utils/airHockeyWs.js).
+        '/ws': {
+          target: backendUrl,
+          changeOrigin: true,
+          ws: true,
+        },
       },
     },
     plugins: [react()],

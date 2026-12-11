@@ -37,8 +37,12 @@ export const gameSocket = (io: Socket, game: TabGame): TabSocket => {
     onopen: null,
     onclose: null,
     onmessage: null,
+    // Texts (the join, a ping) must arrive; a binary input is replaced by the next one, so it goes
+    // volatile: dropped while the connection cannot take it, never piled up and replayed late.
     send: data => {
-      if (!closed) io.emit(`${game}:frame`, data);
+      if (closed) return;
+      if (typeof data === 'string') io.emit(`${game}:frame`, data);
+      else io.volatile.emit(`${game}:frame`, data);
     },
     close: () => {
       if (closed) return;

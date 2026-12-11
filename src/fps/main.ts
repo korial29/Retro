@@ -1,6 +1,6 @@
 // The Tiny FPS tab, opened from the retro's ice breaker (TinyFpsGame.tsx). No React, no app shell:
 // the socket, the game loaded on demand, and a line of text when something goes wrong.
-import { socket } from '../services/socket';
+import { gameIo } from '../gameTab/io';
 import { fpsSocket, joinFps } from './fpsSocket';
 import { readTicket } from '../gameTab/ticket';
 
@@ -12,6 +12,7 @@ const say = (text: string | null) => {
 };
 
 const ticket = readTicket('retro_fps_ticket');
+const socket = gameIo();
 let game: { destroy(): void } | undefined;
 /** The character screen opens the first time only; after a reconnect the player is back at once. */
 let started = false;

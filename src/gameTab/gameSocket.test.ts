@@ -11,6 +11,7 @@ const fakeIo = (answer: (ev: string, payload: unknown) => unknown = () => undefi
     once: vi.fn((ev: string, h: (...a: any[]) => void) => io.on(ev, h)),
     off: vi.fn((ev: string, h: (...a: any[]) => void) => void handlers.get(ev)?.delete(h)),
     emit: vi.fn((ev: string, payload?: unknown, ack?: (r: unknown) => void) => ack?.(answer(ev, payload))),
+    volatile: { emit: vi.fn() },
     fire: (ev: string, ...a: unknown[]) => handlers.get(ev)?.forEach(h => h(...a)),
   };
   return io;
@@ -51,6 +52,11 @@ describe('fpsSocket', () => {
     expect((got[1] as ArrayBuffer).byteLength).toBe(12);
     s.send('{"t":"join"}');
     expect(io.emit).toHaveBeenCalledWith('tinyfps:frame', '{"t":"join"}');
+    // An input goes volatile: dropped rather than piled up while the connection lags.
+    const input = new Uint8Array([1, 2, 3, 4, 5]).buffer;
+    s.send(input);
+    expect(io.volatile.emit).toHaveBeenCalledWith('tinyfps:frame', input);
+    expect(io.emit).not.toHaveBeenCalledWith('tinyfps:frame', input);
     vi.useRealTimers();
   });
 

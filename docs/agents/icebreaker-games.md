@@ -37,12 +37,12 @@ A game that fits the rules may be played in a tab too, when it needs the whole w
 | The game's chunk | loaded by its page only, with `import()` | 318 KB gzip |
 
 - **Its own page**: an entry of `build.rollupOptions.input` (`fps.html`, `airhockey.html`), its script in `src/<game>/main.ts`. The retro page must never reference the game's chunks.
-- **Reuse the tab plumbing**: `OpenGameTab` in `src/components/icebreaker/shared.tsx` (ticket, button), `src/gameTab/` on the game page (`readTicket`, `joinGame`, `gameSocket`), `server/utils/gameTicket.js` on the server (`signGameTicket`, `verifyGameTicket`, typed per game).
+- **Reuse the tab plumbing**: `OpenGameTab` in `src/components/icebreaker/shared.tsx` (ticket, button), `src/gameTab/` on the game page (`readTicket`, `joinGame`, `gameSocket`, `gameIo` for a Socket.io connection that opens in WebSocket, `joinGameWs` for a game's own WebSocket), `server/utils/gameTicket.js` on the server (`signGameTicket`, `verifyGameTicket`, typed per game).
 - **Opened from a click**, with `window.open(…, '_blank', 'noopener')`, or the browser blocks the tab.
 - **The game tab never joins the retro session** (`join-session`): its socket going would remove the player from the participants. The retro tab asks the server for a short-lived ticket (`<game>:ticket`), passed in the URL hash, and the game tab joins the game with it (`<game>:join`). The server re-checks the session's state at every join.
 - **Sending a tab off**: when the session leaves the game (another game, the retro starts, the session closes) the server ends it and tells each tab why with `<game>:over` (`ended`); a user opening a second tab sends the first one off (`elsewhere`). The page then says so and points back to the retro.
 - **Sound**: Opus at 12 kbps mono, loaded after the first click; switch the voices off when the game allows it (Tiny FPS: `voices: false`).
-- Everything else below applies: Socket.io and no second server, names from the session, one game per session in this process, inputs capped, snapshots volatile.
+- Everything else below applies: Socket.io (or the game's own WebSocket, see Integration), names from the session, one game per session in this process, inputs capped, snapshots volatile.
 
 ## Performance
 
@@ -50,14 +50,15 @@ A game that fits the rules may be played in a tab too, when it needs the whole w
 - **Never write the session per frame.** `mutateSession` is a database transaction: it only records steps (lobby, play, done). Live game state stays in memory on the server.
 - **Real-time games**: the server is authoritative, at a fixed step. A client sends its input only, the server answers with snapshots.
   - Binary frames when they go out more than once a second, at most 60 Hz.
-  - Snapshots go out with `socket.volatile.emit`: the next one replaces a lost one.
+  - Snapshots go out with `socket.volatile.emit` (on a game's own WebSocket: dropped past 64 KB waiting, `MAX_BUFFERED`): the next one replaces a lost one. Inputs too, from the tab (`gameSocket` sends binary frames volatile): a lagging connection drops them instead of replaying them late.
   - Cap what a client may send (Air Hockey: 1 KB per frame) and drop the rest.
   - Turn-based games keep using the session state and the existing `icebreaker:*` events.
 - **One game per session, in this process** (see `server/utils/airHockey.js`): stop it when its last player leaves. Several app instances would need sticky routing by session id.
 
 ## Integration
 
-- Go through Retro's Socket.io connection and `authorizeActor`: no second WebSocket server, no port of its own.
+- Go through Retro's Socket.io connection and `authorizeActor`: no port of its own.
+- **One exception, Air Hockey's own WebSocket** (the user's call: Socket.io sends a binary event as two messages, 120 a second per player at 60 snapshots): `server/utils/airHockeyWs.js` takes the upgrades on `/ws/airhockey` off the same HTTP server and port, with `ws`. The tab sends its ticket first, checked like `airhockey:join` (`admitAirHockey`); the server closes with 4000 and the reason to send it off, 4001 to refuse it, and pings every 5 s. The tab plays over Socket.io (`airhockey:join`, `airhockey:frame`) when that WebSocket never opens, so a reverse proxy that does not pass `/ws/` costs speed, not the game. Another game takes this road only with the same safeguards.
 - The server sets the player names from the session, never from the client.
 - Isolate the game's styles (Shadow DOM or scoped classes): nothing global.
 - **Phones**: playable with a thumb (controls at least 44 px), text at least 12 px, and a hint when the game needs landscape.

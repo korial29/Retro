@@ -41,6 +41,7 @@ import {
     FALLBACK_QUESTIONS,
 } from './utils/iceBreaker.js';
 import { airHockeyBots, createAirHockeyHost, isAirHockeyOn, setAirHockeyBots, signAirHockeyTicket, startAirHockeyGame, verifyAirHockeyTicket } from './utils/airHockey.js';
+import { attachAirHockeyWs } from './utils/airHockeyWs.js';
 import { createTinyFpsHost, isFpsMap, isFpsOn, setFpsMap, signFpsTicket, startTinyFpsGame, verifyFpsTicket } from './utils/tinyFps.js';
 import {
     CANNED_CHARADES,
@@ -304,6 +305,22 @@ const getParticipants = async (sessionId) => {
 // when its session moves on.
 const tinyFps = createTinyFpsHost();
 const airHockey = createAirHockeyHost();
+
+/**
+ * A game tab's ticket for the session's live Air Hockey game: { sessionId, userId, name, bots }, or
+ * { error } when the ticket is wrong or the game is not on. Both ways in use it: Socket.io and ws.
+ */
+const admitAirHockey = async (ticket) => {
+    const t = verifyAirHockeyTicket(ticket);
+    if (!t) return { error: 'Invalid ticket' };
+    const session = await Session.findOne({ where: { sessionId: t.sessionId } });
+    if (!session) return { error: 'Session not found' };
+    const data = typeof session.data === 'string' ? JSON.parse(session.data) : session.data;
+    const state = normalizeIceBreakerState(data?.iceBreakerState);
+    if (!isAirHockeyOn({ ...data, iceBreakerState: state }, session.status)) return { error: 'No game running' };
+    return { ...t, bots: airHockeyBots(state.airHockeyBots) ?? 0 };
+};
+attachAirHockeyWs(httpServer, { host: airHockey, admit: admitAirHockey });
 
 // Local emit: iterate THIS node's sockets in the session and push a filtered view.
 // Optionally resets isReady for everyone in the session on this node.
@@ -1755,22 +1772,16 @@ Réponds avec un objet JSON { "entries": [ { "word": "...", "definition": "..." 
 
     // The game tab: no 'join-session', its ticket stands for the player. It gets into the session's
     // live game, once the admin started it. Frames go both ways on 'airhockey:frame' (JSON text or
-    // binary); snapshots are volatile, the next one replaces a lost one.
+    // binary); snapshots are volatile, the next one replaces a lost one. A tab plays here only when
+    // its own WebSocket (airHockeyWs.js) cannot open.
     socket.on('airhockey:join', async ({ ticket }, callback) => {
         try {
-            const t = verifyAirHockeyTicket(ticket);
-            if (!t) return cb(callback, { error: 'Invalid ticket' });
-            const session = await Session.findOne({ where: { sessionId: t.sessionId } });
-            if (!session) return cb(callback, { error: 'Session not found' });
-            const data = typeof session.data === 'string' ? JSON.parse(session.data) : session.data;
-            const state = normalizeIceBreakerState(data?.iceBreakerState);
-            if (!isAirHockeyOn({ ...data, iceBreakerState: state }, session.status)) {
-                return cb(callback, { error: 'No game running' });
-            }
+            const t = await admitAirHockey(ticket);
+            if (t.error) return cb(callback, { error: t.error });
             airHockey.join(
                 socket.id, t.sessionId, t.name,
                 (frame) => typeof frame === 'string' ? socket.emit('airhockey:frame', frame) : socket.volatile.emit('airhockey:frame', frame),
-                { bots: airHockeyBots(state.airHockeyBots) ?? 0, userId: t.userId, over: (reason) => socket.emit('airhockey:over', { reason }) },
+                { bots: t.bots, userId: t.userId, over: (reason) => socket.emit('airhockey:over', { reason }) },
             );
             cb(callback, { name: t.name });
         } catch (e) {
