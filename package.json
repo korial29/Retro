@@ -17,7 +17,7 @@
     "@korial29/tiny-fps": "^0.229.0",
     "@socket.io/redis-adapter": "^8.3.0",
     "@types/express": "^5.0.6",
-    "air-hockey": "3.1.0",
+    "air-hockey": "3.3.0",
     "axios": "^1.13.4",
     "bcryptjs": "^3.0.3",
     "concurrently": "^9.1.2",
